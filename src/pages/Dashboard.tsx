@@ -117,10 +117,10 @@ export default function Dashboard() {
       })
       setHabits(uniqueHabits)
       setCompletions(new Set((compData || []).map((c) => c.habit_id)))
-      setWeight(weightData?.weight_lbs != null ? Number(weightData.weight_lbs) : null)
+      setWeight(weightData && weightData.weight_lbs != null ? Number(weightData.weight_lbs) : null)
       setFoodLogs(foodData || [])
       setWaterLogs(waterData || [])
-      setIntention(entryData?.daily_intention || profile?.daily_focus_default || '')
+      setIntention((entryData && entryData.daily_intention) || profile?.daily_focus_default || '')
     } finally {
       setLoading(false)
     }
