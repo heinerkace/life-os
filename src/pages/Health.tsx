@@ -33,6 +33,7 @@ export default function Health() {
   const [waterLogs, setWaterLogs] = useState<WaterLog[]>([])
   const [runs, setRuns] = useState<RunRow[]>([])
   const [exercises, setExercises] = useState<ExerciseRow[]>([])
+  const [pushups, setPushups] = useState<ExerciseRow[]>([])
   const [loading, setLoading] = useState(true)
 
   const [wVal, setWVal] = useState('')
@@ -53,6 +54,7 @@ export default function Health() {
   const totalCalories = foodLogs.reduce((s, f) => s + (f.calories || 0), 0)
   const totalProtein = foodLogs.reduce((s, f) => s + (f.protein_g || 0), 0)
   const totalWater = waterLogs.reduce((s, w) => s + w.amount_oz, 0)
+  const pushupTotal = pushups.reduce((s, p) => s + (p.reps || 0), 0)
 
   const load = useCallback(async () => {
     if (!user) return
@@ -104,7 +106,9 @@ export default function Health() {
     setFoodLogs((f || []) as FoodLog[])
     setWaterLogs((wa || []) as WaterLog[])
     setRuns((r || []) as RunRow[])
-    setExercises((ex || []) as ExerciseRow[])
+    const allEx = (ex || []) as ExerciseRow[]
+    setPushups(allEx.filter((e) => e.exercise_name === 'Pushups'))
+    setExercises(allEx.filter((e) => e.exercise_name !== 'Pushups'))
     setLoading(false)
   }, [user, today])
 
@@ -216,6 +220,35 @@ export default function Health() {
 
   const deleteExercise = async (id: string) => {
     await supabase.from('workout_exercises').delete().eq('id', id)
+    load()
+  }
+
+  const addPushups = async (reps = 20) => {
+    if (!user) return
+    const { data: existing } = await supabase
+      .from('workout_sessions')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('entry_date', today)
+      .maybeSingle()
+    let sessionId = existing?.id
+    if (!sessionId) {
+      const { data } = await supabase
+        .from('workout_sessions')
+        .insert({ user_id: user.id, entry_date: today, name: 'Workout' })
+        .select('id')
+        .single()
+      sessionId = data?.id
+    }
+    if (!sessionId) return
+    await supabase.from('workout_exercises').insert({
+      user_id: user.id,
+      session_id: sessionId,
+      exercise_name: 'Pushups',
+      sets: 1,
+      reps,
+      weight_lbs: null,
+    })
     load()
   }
 
@@ -435,6 +468,50 @@ export default function Health() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="card">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-semibold">Pushups</h2>
+          <span className={`text-xs tabular-nums ${pushupTotal >= 100 ? 'text-[var(--color-success)]' : 'text-[var(--color-text-muted)]'}`}>
+            {pushupTotal} / 100
+          </span>
+        </div>
+        <div className="h-2 rounded-full bg-[var(--color-surface-2)] overflow-hidden mb-4">
+          <div
+            className="h-full rounded-full bg-[var(--color-accent)] transition-all"
+            style={{ width: `${Math.min(100, Math.round((pushupTotal / 100) * 100))}%` }}
+          />
+        </div>
+        <div className="flex flex-wrap gap-2 mb-3">
+          <button type="button" className="btn btn-primary" onClick={() => addPushups(20)}>
+            +20
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => addPushups(10)}>
+            +10
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => addPushups(25)}>
+            +25
+          </button>
+        </div>
+        {pushups.length > 0 ? (
+          <ul className="space-y-1 text-sm">
+            {pushups.map((p) => (
+              <li key={p.id} className="flex justify-between items-center text-[var(--color-text-muted)] group">
+                <span>+{p.reps} reps</span>
+                <button
+                  type="button"
+                  onClick={() => deleteExercise(p.id)}
+                  className="opacity-0 group-hover:opacity-100 p-1 text-[var(--color-danger)]"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-[var(--color-text-subtle)]">No pushups logged today.</p>
+        )}
       </section>
 
       <section className="card">
