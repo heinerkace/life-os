@@ -15,6 +15,14 @@ type FoodLog = {
 type WaterLog = { id: string; amount_oz: number; note: string | null; created_at: string }
 type WeightRow = { entry_date: string; weight_lbs: number }
 type RunRow = { id: string; entry_date: string; distance_miles: number }
+type ExerciseRow = {
+  id: string
+  exercise_name: string
+  sets: number | null
+  reps: number | null
+  weight_lbs: number | null
+  created_at: string
+}
 
 export default function Health() {
   const { user, profile } = useAuth()
@@ -24,6 +32,7 @@ export default function Health() {
   const [foodLogs, setFoodLogs] = useState<FoodLog[]>([])
   const [waterLogs, setWaterLogs] = useState<WaterLog[]>([])
   const [runs, setRuns] = useState<RunRow[]>([])
+  const [exercises, setExercises] = useState<ExerciseRow[]>([])
   const [loading, setLoading] = useState(true)
 
   const [wVal, setWVal] = useState('')
@@ -48,7 +57,16 @@ export default function Health() {
   const load = useCallback(async () => {
     if (!user) return
     setLoading(true)
-    const [{ data: w }, { data: f }, { data: wa }, { data: r }] = await Promise.all([
+
+    const sessionRes = await supabase
+      .from('workout_sessions')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('entry_date', today)
+      .maybeSingle()
+    const sessionId = sessionRes.data?.id
+
+    const [{ data: w }, { data: f }, { data: wa }, { data: r }, { data: ex }] = await Promise.all([
       supabase
         .from('weight_entries')
         .select('entry_date, weight_lbs')
@@ -73,11 +91,20 @@ export default function Health() {
         .eq('user_id', user.id)
         .order('entry_date', { ascending: false })
         .limit(20),
+      sessionId
+        ? supabase
+            .from('workout_exercises')
+            .select('id, exercise_name, sets, reps, weight_lbs, created_at')
+            .eq('user_id', user.id)
+            .eq('session_id', sessionId)
+            .order('created_at', { ascending: true })
+        : Promise.resolve({ data: [] }),
     ])
     setWeights((w || []) as WeightRow[])
     setFoodLogs((f || []) as FoodLog[])
     setWaterLogs((wa || []) as WaterLog[])
     setRuns((r || []) as RunRow[])
+    setExercises((ex || []) as ExerciseRow[])
     setLoading(false)
   }, [user, today])
 
@@ -184,6 +211,12 @@ export default function Health() {
     setExSets('')
     setExReps('')
     setExWeight('')
+    load()
+  }
+
+  const deleteExercise = async (id: string) => {
+    await supabase.from('workout_exercises').delete().eq('id', id)
+    load()
   }
 
   const chartData = [...weights]
@@ -415,6 +448,31 @@ export default function Health() {
         <button type="button" className="btn btn-primary" onClick={addExercise}>
           Log set
         </button>
+
+        {exercises.length > 0 && (
+          <ul className="mt-4 space-y-2 text-sm">
+            {exercises.map((ex) => (
+              <li key={ex.id} className="flex items-center justify-between gap-2 group">
+                <span className="font-medium">{ex.exercise_name}</span>
+                <span className="text-[var(--color-text-muted)] tabular-nums">
+                  {ex.sets != null ? `${ex.sets}×` : ''}
+                  {ex.reps != null ? `${ex.reps}` : ''}
+                  {ex.weight_lbs != null ? ` @ ${ex.weight_lbs} lbs` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => deleteExercise(ex.id)}
+                  className="opacity-0 group-hover:opacity-100 p-1 text-[var(--color-text-subtle)] hover:text-[var(--color-danger)]"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {exercises.length === 0 && (
+          <p className="mt-3 text-sm text-[var(--color-text-subtle)]">No sets logged today yet.</p>
+        )}
       </section>
     </div>
   )
