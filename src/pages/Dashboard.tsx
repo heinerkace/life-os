@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { format } from 'date-fns'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
+import { format, parseISO, subDays } from 'date-fns'
 import {
   Plus,
   Check,
@@ -34,6 +35,8 @@ export default function Dashboard() {
   const [habits, setHabits] = useState<Habit[]>([])
   const [completions, setCompletions] = useState<Set<string>>(new Set())
   const [weight, setWeight] = useState<number | null>(null)
+  const [weightHistory, setWeightHistory] = useState<{ date: string; weight: number }[]>([])
+  const [pushupTotal, setPushupTotal] = useState(0)
   const [foodLogs, setFoodLogs] = useState<FoodLog[]>([])
   const [waterLogs, setWaterLogs] = useState<WaterLog[]>([])
   const [newTask, setNewTask] = useState('')
@@ -59,9 +62,11 @@ export default function Dashboard() {
         { data: habitData },
         { data: compData },
         { data: weightData },
+        { data: weightHist },
         { data: foodData },
         { data: waterData },
         { data: entryData },
+        { data: pushData },
       ] = await Promise.all([
         supabase
           .from('daily_tasks')
@@ -88,6 +93,12 @@ export default function Dashboard() {
           .eq('entry_date', today)
           .maybeSingle(),
         supabase
+          .from('weight_entries')
+          .select('entry_date, weight_lbs')
+          .eq('user_id', user.id)
+          .gte('entry_date', format(subDays(new Date(), 90), 'yyyy-MM-dd'))
+          .order('entry_date', { ascending: true }),
+        supabase
           .from('food_logs')
           .select('id, description, calories, protein_g')
           .eq('user_id', user.id)
@@ -105,10 +116,16 @@ export default function Dashboard() {
           .eq('user_id', user.id)
           .eq('entry_date', today)
           .maybeSingle(),
+        supabase
+          .from('workout_exercises')
+          .select('reps')
+          .eq('user_id', user.id)
+          .eq('exercise_name', 'Pushups')
+          .gte('created_at', today + 'T00:00:00')
+          .lt('created_at', today + 'T23:59:59'),
       ])
 
       setTasks(taskData || [])
-      // Dedupe habits by name (in case of prior duplicates)
       const seen = new Set<string>()
       const uniqueHabits = (habitData || []).filter((h) => {
         if (seen.has(h.name)) return false
@@ -118,8 +135,15 @@ export default function Dashboard() {
       setHabits(uniqueHabits)
       setCompletions(new Set((compData || []).map((c) => c.habit_id)))
       setWeight(weightData && weightData.weight_lbs != null ? Number(weightData.weight_lbs) : null)
+      setWeightHistory(
+        (weightHist || []).map((w) => ({
+          date: format(parseISO(w.entry_date), 'MMM d'),
+          weight: Number(w.weight_lbs),
+        }))
+      )
       setFoodLogs(foodData || [])
       setWaterLogs(waterData || [])
+      setPushupTotal((pushData || []).reduce((s, p) => s + (p.reps || 0), 0))
       setIntention((entryData && entryData.daily_intention) || profile?.daily_focus_default || '')
     } finally {
       setLoading(false)
@@ -274,6 +298,58 @@ export default function Dashboard() {
         </div>
       </header>
 
+      {/* Weight progression chart */}
+      <section className="card">
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-sm font-semibold">Weight</h2>
+          <span className="text-xs text-[var(--color-text-muted)]">
+            {weightHistory.length} day{weightHistory.length === 1 ? '' : 's'}
+            {weight != null ? ` · today ${weight} lbs` : ''}
+          </span>
+        </div>
+        {weightHistory.length > 1 ? (
+          <div className="h-40 -mx-2">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={weightHistory} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 10 }}
+                  interval={weightHistory.length > 30 ? Math.floor(weightHistory.length / 6) : 0}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  domain={['dataMin - 2', 'dataMax + 2']}
+                  tick={{ fontSize: 10 }}
+                  width={36}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <Tooltip
+                  contentStyle={{ fontSize: 12, borderRadius: 8 }}
+                  formatter={(v: number) => [`${v} lbs`, 'Weight']}
+                />
+                {weightTarget && (
+                  <ReferenceLine y={weightTarget} stroke="var(--color-success)" strokeDasharray="3 3" />
+                )}
+                <Line
+                  type="monotone"
+                  dataKey="weight"
+                  stroke="var(--color-accent)"
+                  strokeWidth={2}
+                  dot={weightHistory.length < 20}
+                  activeDot={{ r: 4 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <p className="text-sm text-[var(--color-text-subtle)] py-6 text-center">
+            Log weight a few days in a row to see the trend.
+          </p>
+        )}
+      </section>
+
       {/* Status overview cards — click through to sections */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <StatusCard
@@ -308,6 +384,14 @@ export default function Dashboard() {
           value={`${totalWater}oz`}
           sub={`of ${waterTarget}oz`}
           ok={totalWater >= waterTarget}
+        />
+        <StatusCard
+          to="/health"
+          icon={<Scale size={16} />}
+          label="Pushups"
+          value={`${pushupTotal}`}
+          sub="of 100"
+          ok={pushupTotal >= 100}
         />
       </section>
 
